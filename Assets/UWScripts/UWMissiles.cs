@@ -217,7 +217,7 @@ public sealed class UWMissiles
         lORecord.Period = 2;
         lORecord.StaticHeading = lORecord.Octant;
 
-        return fSpawnFlight(lORecord, lOData.ObjectProperties.GetRangedDamage(liItem),
+        return fSpawnFlight(lORecord, UWSpellCasting.ProjectileDamage(lOData.ObjectProperties, liItem),
             UWRunicMagic.GetProjectileDamageType(liItem, lOData.ObjectProperties), UWRunicMagic.GetProjectileImpactId(liItem),
             pIShooter, null, false);
     }

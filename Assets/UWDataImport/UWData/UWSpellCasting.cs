@@ -566,7 +566,7 @@ namespace UWDataImport.UWData
 				if (!pIHost.HasPlayer)
 					return true;
 
-				UWMiscSpellRules.Cast(liMinor, RollStability(UWRunicMagic.GetStabilityClass(pOSpell.MinorClass)), pIHost);
+				UWMiscSpellRules.Cast(liMinor, RollSpellStability(pOSpell), pIHost);
 
 				pIHost.RefreshSpellIcons();
 
@@ -599,7 +599,7 @@ namespace UWDataImport.UWData
 			// says nothing (checkSpell ignores the result, UnderworldExhumed USEITEMS.C, read
 			// 2026-10-12). Until 2026-10-12 ours printed it for items as well.
 			if (!pIHost.TryAddActiveSpell(pOSpell.MajorClass, liMinor,
-				RollStability(UWRunicMagic.GetStabilityClass(pOSpell.MinorClass))))
+				RollSpellStability(pOSpell)))
 				return false;
 
 			pIHost.RefreshSpellIcons();
@@ -625,7 +625,7 @@ namespace UWDataImport.UWData
 				return;
 
 			pIHost.BeginProjectileSpell(liProjectile,
-				pIHost.Data.ObjectProperties.GetRangedDamage(liProjectile),
+				ProjectileDamage(pIHost.Data.ObjectProperties, liProjectile),
 				pIHost.Data.ObjectProperties.GetRangedSpeed(liProjectile), piManaCost);
 		}
 
@@ -649,6 +649,57 @@ namespace UWDataImport.UWData
 				liAmount += UWRandom.Next(1, 9);
 
 			pIHost.Heal(liAmount);
+		}
+
+		/// <summary>Percentage which leaves an original spell value unchanged.</summary>
+		public const int OriginalSpellPercent = 100;
+
+		/// <summary>No override of the spell table's stability class.</summary>
+		public const int OriginalDurationClass = -1;
+
+		/// <summary>Rolls a lasting spell's own class, optionally overridden for UW1. A configured
+		/// percentage scales the single original roll; modified stability fits its save byte.</summary>
+		public static int RollSpellStability(UWRunicMagic.Spell pOSpell)
+		{
+			int liClass = UWRunicMagic.GetStabilityClass(pOSpell.MinorClass);
+
+			if (UWGameSession.Current.Game.Game != UWGame.Uw1)
+				return RollStability(liClass);
+
+			UWRulesMagic.TimedSpellRules lORule = UWRules.Current.Magic.SpellDuration.Find(
+				pOSpell.MajorClass, UWRunicMagic.GetEffectMinor(pOSpell.MinorClass));
+
+			if (lORule == null)
+				return RollStability(liClass);
+
+			if (lORule.Class != OriginalDurationClass)
+				liClass = lORule.Class << 6;
+
+			int liStability = RollStability(liClass);
+
+			if (lORule.Class == OriginalDurationClass && lORule.Percent == OriginalSpellPercent)
+				return liStability;
+
+			return (int)System.Math.Max(1L, System.Math.Min(255L,
+				((long)liStability * lORule.Percent + 50) / OriginalSpellPercent));
+		}
+
+		/// <summary>The direct base damage of a spell projectile, including UW1's optional
+		/// multiplier. Physical missiles and the second game keep their original table values.</summary>
+		public static int ProjectileDamage(UWObjectProperties pOProperties, int piObjectId)
+		{
+			int liBase = pOProperties.GetRangedDamage(piObjectId);
+
+			if (UWGameSession.Current.Game.Game != UWGame.Uw1)
+				return liBase;
+
+			int liPercent = UWRules.Current.Magic.SpellDamage.PercentForProjectile(piObjectId);
+
+			if (liPercent == OriginalSpellPercent || liBase == 0)
+				return liBase;
+
+			return (int)System.Math.Max(1L, System.Math.Min(255L,
+				((long)liBase * liPercent + 50) / OriginalSpellPercent));
 		}
 
 		/// <summary>

@@ -19,6 +19,10 @@ namespace UWDataImport.UWData
 
 		public readonly DurationRules Duration = new DurationRules();
 
+		public readonly SpellDurationRules SpellDuration = new SpellDurationRules();
+
+		public readonly SpellDamageRules SpellDamage = new SpellDamageRules();
+
 		public readonly BackfireRules Backfire = new BackfireRules();
 
 		public readonly FlameWindRules FlameWind = new FlameWindRules();
@@ -92,6 +96,104 @@ namespace UWDataImport.UWData
 			[UWRule(typeof(UWSpellCasting), nameof(UWSpellCasting.ShortStabilitySides),
 				"Short spells: the sides of each die.", Minimum = 0)]
 			public int ShortSides = UWSpellCasting.ShortStabilitySides;
+		}
+
+		/// <summary>magic.spellDuration.*: individual UW1 lasting spells, named by rune sequence.</summary>
+		public sealed class SpellDurationRules
+		{
+			public readonly TimedSpellRules InLor = new TimedSpellRules();
+			public readonly TimedSpellRules BetInSanct = new TimedSpellRules();
+			public readonly TimedSpellRules SanctHur = new TimedSpellRules();
+			public readonly TimedSpellRules UusPor = new TimedSpellRules();
+			public readonly TimedSpellRules AnSanct = new TimedSpellRules();
+			public readonly TimedSpellRules RelDesPor = new TimedSpellRules();
+			public readonly TimedSpellRules RelTymPor = new TimedSpellRules();
+			public readonly TimedSpellRules BetSanctLor = new TimedSpellRules();
+			public readonly TimedSpellRules QuasLor = new TimedSpellRules();
+			public readonly TimedSpellRules InSanct = new TimedSpellRules();
+			public readonly TimedSpellRules YlemPor = new TimedSpellRules();
+			public readonly TimedSpellRules HurPor = new TimedSpellRules();
+			public readonly TimedSpellRules SanctFlam = new TimedSpellRules();
+			public readonly TimedSpellRules GravSanctPor = new TimedSpellRules();
+			public readonly TimedSpellRules VasInLor = new TimedSpellRules();
+			public readonly TimedSpellRules OrtPorYlem = new TimedSpellRules();
+			public readonly TimedSpellRules VasHurPor = new TimedSpellRules();
+			public readonly TimedSpellRules VasSanctLor = new TimedSpellRules();
+			public readonly TimedSpellRules InVasSanct = new TimedSpellRules();
+			public readonly TimedSpellRules OrtPorWis = new TimedSpellRules();
+			public readonly TimedSpellRules AnTym = new TimedSpellRules();
+
+			public TimedSpellRules Find(int piMajor, int piMinor)
+			{
+				switch ((piMajor << 6) | piMinor)
+				{
+					case 0x03: return InLor;
+					case 0x82: return BetInSanct;
+					case 0xC2: return SanctHur;
+					case 0x41: return UusPor;
+					case 0xC1: return AnSanct;
+					case 0x42: return RelDesPor;
+					case 0x2C0: return RelTymPor;
+					case 0xC3: return BetSanctLor;
+					case 0x05: return QuasLor;
+					case 0x83: return InSanct;
+					case 0x44: return YlemPor;
+					case 0x43: return HurPor;
+					case 0xC6: return SanctFlam;
+					case 0xC5: return GravSanctPor;
+					case 0x06: return VasInLor;
+					case 0x2C8: return OrtPorYlem;
+					case 0x45: return VasHurPor;
+					case 0xC4: return VasSanctLor;
+					case 0x85: return InVasSanct;
+					case 0x2C7: return OrtPorWis;
+					case 0x2CB: return AnTym;
+					default: return null;
+				}
+			}
+		}
+
+		public sealed class TimedSpellRules
+		{
+			[UWRule(typeof(UWSpellCasting), nameof(UWSpellCasting.OriginalSpellPercent),
+				"UW1 duration as a percentage of the rolled stability (100 is unchanged).", Minimum = 1, Maximum = 10000)]
+			public int Percent = UWSpellCasting.OriginalSpellPercent;
+
+			[UWRule(typeof(UWSpellCasting), nameof(UWSpellCasting.OriginalDurationClass),
+				"UW1 duration class: -1 original, 0 short, 1 medium, 2 long. Applied before the percentage.", Minimum = -1, Maximum = 2)]
+			public int Class = UWSpellCasting.OriginalDurationClass;
+		}
+
+		/// <summary>magic.spellDamage.*: UW1 direct spell-projectile base damage.</summary>
+		public sealed class SpellDamageRules
+		{
+			[UWRule(typeof(UWSpellCasting), nameof(UWSpellCasting.OriginalSpellPercent),
+				"UW1 Fireball direct hit: base damage percentage (100 is unchanged).", Minimum = 1, Maximum = 10000)]
+			public int PorFlamPercent = UWSpellCasting.OriginalSpellPercent;
+
+			[UWRule(typeof(UWSpellCasting), nameof(UWSpellCasting.OriginalSpellPercent),
+				"UW1 Electrical Bolt direct hit: base damage percentage (100 is unchanged).", Minimum = 1, Maximum = 10000)]
+			public int OrtGravPercent = UWSpellCasting.OriginalSpellPercent;
+
+			[UWRule(typeof(UWSpellCasting), nameof(UWSpellCasting.OriginalSpellPercent),
+				"UW1 Acid projectile: base damage percentage (100 is unchanged).", Minimum = 1, Maximum = 10000)]
+			public int AcidPercent = UWSpellCasting.OriginalSpellPercent;
+
+			[UWRule(typeof(UWSpellCasting), nameof(UWSpellCasting.OriginalSpellPercent),
+				"UW1 Magic Arrow: base damage percentage (100 is unchanged).", Minimum = 1, Maximum = 10000)]
+			public int OrtJuxPercent = UWSpellCasting.OriginalSpellPercent;
+
+			public int PercentForProjectile(int piObjectId)
+			{
+				switch (piObjectId)
+				{
+					case 0x14: return PorFlamPercent;
+					case 0x15: return OrtGravPercent;
+					case 0x16: return AcidPercent;
+					case 0x17: return OrtJuxPercent;
+					default: return UWSpellCasting.OriginalSpellPercent;
+				}
+			}
 		}
 
 		/// <summary>magic.backfire.*: a critically failed cast rolls its dice of this many sides off

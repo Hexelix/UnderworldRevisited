@@ -1332,7 +1332,7 @@ namespace UWDataImport.UWData
 			// rolled at the hit since cleanup step 4.9b (2026-10-18, by the user's decision to follow
 			// the original's missile_thwack -> do_damage; UWAttackResolution.Missile); the flight
 			// carries the base.
-			int liBase = lOData.ObjectProperties.GetRangedDamage(piObjectId);
+			int liBase = UWSpellCasting.ProjectileDamage(lOData.ObjectProperties, piObjectId);
 
 			if (!mIWorld.LaunchMissile(this, piObjectId, piPitch, liBase, piDamageType, UWRunicMagic.GetProjectileImpactId(piObjectId), piLaunchSound))
 			{

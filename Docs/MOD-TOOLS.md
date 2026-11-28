@@ -122,6 +122,34 @@ arguments lists every command.
 - `uwdump pack-check <game> --pack <folder or zip>` shows what the game makes of a picture pack:
   names, colours, overlaps, shifts.
 
+## Individual spell overrides (UW1)
+
+The individual rules use rune names and whole-number percentages (100 is unchanged).
+For example, in `UW1/rules.json`:
+
+```json
+{
+  "magic.spellDamage.ortJuxPercent": 300,
+  "magic.spellDuration.betInSanct.class": 2
+}
+```
+
+Magic Arrow (Ort Jux) gets three times its direct projectile base damage, and Resist
+Blows (Bet In Sanct) uses the long stability class, as Light does. A duration rule's
+`class` is -1 for the spell's usual class, 0 for short, 1 for medium, or 2 for long;
+its `percent` scales the rolled stability afterwards. For example, 200 doubles it.
+The generated template lists the keys for the UW1 timed spells. Modified durations
+are bounded to 1–255 stability ticks to preserve the original save format.
+Percentages round to the nearest whole number, half up.
+
+Projectile multipliers affect player, creature and trap projectiles of the same object
+ID, including restored missiles, and compose with changes to the object's data-table
+base damage (remove a separate damage mod if it is no longer needed).
+Modified nonzero base damage is bounded to 1–255. They do not change physical
+ammunition, explosion/splash damage, area spell damage, poison damage, or UW2.
+The existing Flame Wind, Sheet Lightning and Poison dice rules remain available.
+Remove a rule to restore the original behavior for new casts.
+
 ## Saved games
 
 Saved games go into the game's own folder (`UNDEROM1/SAVE1` to `SAVE4`, for the second game

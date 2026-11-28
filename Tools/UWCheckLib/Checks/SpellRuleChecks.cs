@@ -14,6 +14,7 @@ namespace UnderworldRevisited.Tools
             Check.Group("Spell rules (reference audit 2026-10-12)");
 
             fCheckSpellStability();
+            fCheckIndividualSpellRules(pOData);
 
             // move_along: truncated steps, one added away from zero.
             fExpectMoveAlong("north", 0, 4, 0, 4);
@@ -43,6 +44,56 @@ namespace UnderworldRevisited.Tools
 
             // mous_in_3d's target mode: game_sprint(0x5E) for an object out of reach.
             Check.Str("message 95", UWText.General(pOData, UWMiscSpellRules.TargetOutOfReachMessage), "You cannot reach that.");
+        }
+
+        private static void fCheckIndividualSpellRules(DataImport pOData)
+        {
+            UWGameSession lOBefore = UWGameSession.Current;
+            UWGameSession lOSession = new UWGameSession(null, 3);
+            UWGameSession.MakeCurrent(lOSession);
+
+            try
+            {
+                UWRunicMagic.Spell lOResistBlows = UWRunicMagic.FirstGameSpells[1];
+                UWRunicMagic.Spell lOLight = UWRunicMagic.FirstGameSpells[0];
+                int liBase = pOData.ObjectProperties.GetRangedDamage(0x17);
+                int liArrow = pOData.ObjectProperties.GetRangedDamage(0x12);
+                UWRandom.Use(new FixedRandomSource(false));
+                fExpectInt("individual rules: default Resist Blows", UWSpellCasting.RollSpellStability(lOResistBlows), 2);
+                fExpectInt("individual rules: default Magic Arrow", UWSpellCasting.ProjectileDamage(pOData.ObjectProperties, 0x17), liBase);
+
+                UWRulesReport lOReport = UWRulesJson.Apply(lOSession.Rules,
+                    "{ \"magic.spellDamage.ortJuxPercent\": 300, \"magic.spellDuration.betInSanct.percent\": 1400 }");
+                Check.Int("individual rules: both keys applied", lOReport.Applied.Count, 2);
+                fExpectInt("individual rules: Resist Blows x14", UWSpellCasting.RollSpellStability(lOResistBlows), 28);
+                fExpectInt("individual rules: Light unchanged", UWSpellCasting.RollSpellStability(lOLight), 27);
+                fExpectInt("individual rules: Magic Arrow x3", UWSpellCasting.ProjectileDamage(pOData.ObjectProperties, 0x17), System.Math.Min(255, liBase * 3));
+                fExpectInt("individual rules: physical arrow unchanged", UWSpellCasting.ProjectileDamage(pOData.ObjectProperties, 0x12), liArrow);
+
+                UWRulesJson.Apply(lOSession.Rules,
+                    "{ \"magic.spellDuration.betInSanct.percent\": 100, \"magic.spellDuration.betInSanct.class\": 2 }");
+                fExpectInt("individual rules: Resist Blows uses Light's long class (minimum)", UWSpellCasting.RollSpellStability(lOResistBlows), 27);
+                UWRandom.Use(new FixedRandomSource(true));
+                fExpectInt("individual rules: Resist Blows long class (maximum)", UWSpellCasting.RollSpellStability(lOResistBlows), 84);
+                UWRulesJson.Apply(lOSession.Rules, "{ \"magic.spellDuration.betInSanct.percent\": 1000 }");
+                fExpectInt("individual rules: stability fits the original save byte", UWSpellCasting.RollSpellStability(lOResistBlows), 255);
+
+                lOReport = UWRulesJson.Apply(lOSession.Rules,
+                    "{ \"magic.spellDuration.betInSanct.class\": 3, \"magic.spellDamage.ortJuxPercent\": -1 }");
+                Check.Int("individual rules: invalid overrides refused", lOReport.Problems.Count, 2);
+                Check.Int("individual rules: no invalid key applied", lOReport.Applied.Count, 0);
+                fExpectInt("individual rules: last valid damage rule kept", UWSpellCasting.ProjectileDamage(pOData.ObjectProperties, 0x17), System.Math.Min(255, liBase * 3));
+
+                lOSession.UseRules(null);
+                UWRandom.Use(new FixedRandomSource(false));
+                fExpectInt("individual rules: reset restores Resist Blows", UWSpellCasting.RollSpellStability(lOResistBlows), 2);
+                fExpectInt("individual rules: reset restores Magic Arrow", UWSpellCasting.ProjectileDamage(pOData.ObjectProperties, 0x17), liBase);
+            }
+            finally
+            {
+                UWRandom.Use(null);
+                UWGameSession.MakeCurrent(lOBefore);
+            }
         }
 
         private static void fExpectMoveAlong(string psName, int piHeading, int piDistance, int piDx, int piDy)

@@ -850,7 +850,7 @@ public static class UWTriggerSystem
 
             UWProjectileFlight lOFlight = UWMissiles.Ensure(mOLoader).LaunchFromSpot(piProjectile, piTileX, piTileY,
                 pOTrap.XPos & 7, pOTrap.YPos & 7, pOTrap.ZPos, UWTrapRules.SpellTrapMissileHeading(pOTrap), 0,
-                lOData.ObjectProperties.GetRangedSpeed(piProjectile), lOData.ObjectProperties.GetRangedDamage(piProjectile),
+                lOData.ObjectProperties.GetRangedSpeed(piProjectile), UWSpellCasting.ProjectileDamage(lOData.ObjectProperties, piProjectile),
                 UWRunicMagic.GetProjectileDamageType(piProjectile, lOData.ObjectProperties), UWRunicMagic.GetProjectileImpactId(piProjectile));
 
             if (lOFlight == null)
@@ -1005,7 +1005,7 @@ public static class UWTriggerSystem
 
         // The base: its dice are rolled at the hit (UWAttackResolution.Missile, missile_thwack ->
         // do_damage; since cleanup step 4.9b, 2026-10-18, rolled here until then).
-        int liDamage = pOLevelLoader.UWDataImporter.ObjectProperties.GetRangedDamage(liAmmunition);
+        int liDamage = UWSpellCasting.ProjectileDamage(pOLevelLoader.UWDataImporter.ObjectProperties, liAmmunition);
 
         int liHeading = (((pOTrap.Heading & 7) << 5) + TrapHeadingOffset) & 0xFF;
 

@@ -355,7 +355,7 @@ namespace UWDataImport.UWData
 			if (piOwner == UWMissileHitRules.PlayerOwner)
 				return GetThrownMissileBaseDamage(pOData, piItemId, piMissileSkill);
 
-			return pOData.ObjectProperties.GetRangedDamage(piItemId);
+			return UWSpellCasting.ProjectileDamage(pOData.ObjectProperties, piItemId);
 		}
 
 		/// <summary>
@@ -374,7 +374,7 @@ namespace UWDataImport.UWData
 			if (GetMissileAmmoByte(pOData, piObjectId) == AmmunitionMarker)
 				return GetMissileBaseDamage(pOData, piObjectId, piMissileSkill);
 
-			return pOData.ObjectProperties.GetRangedDamage(piObjectId);
+			return UWSpellCasting.ProjectileDamage(pOData.ObjectProperties, piObjectId);
 		}
 	}
 }
