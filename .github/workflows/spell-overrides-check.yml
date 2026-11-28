@@ -1,0 +1,21 @@
+name: Spell overrides validation
+on:
+  push:
+    branches:
+      - test/per-spell-rule-overrides
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compile engine-free layer and self-check
+        run: dotnet build Tools/UWSelfCheck/UWSelfCheck.csproj --configuration Release
+      - name: Run data-free self-check
+        run: dotnet run --project Tools/UWSelfCheck --configuration Release --no-build -- --no-data --root .
