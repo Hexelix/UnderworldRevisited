@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -19,3 +19,49 @@ jobs:
         run: dotnet build Tools/UWSelfCheck/UWSelfCheck.csproj --configuration Release
       - name: Run data-free self-check
         run: dotnet run --project Tools/UWSelfCheck --configuration Release --no-build -- --no-data --root .
+      - name: Exercise spell rules with synthetic projectile data
+        if: always()
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP SpellSmoke
+          dotnet new console --framework net8.0 --output $dir --no-restore
+          dotnet add "$dir/SpellSmoke.csproj" reference "$PWD/Core/UWDataImport.csproj"
+          @'
+          using UWDataImport.UWData;
+          var session = new UWGameSession(null, 3);
+          UWGameSession.MakeCurrent(session);
+          var temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+          Directory.CreateDirectory(temp);
+          try {
+              var data = new byte[0xDA2];
+              data[0x82 + 7 * 3] = 8;
+              data[0x82 + 2 * 3] = 12;
+              File.WriteAllBytes(Path.Combine(temp, "OBJECTS.DAT"), data);
+              var props = new UWObjectProperties(temp);
+              var light = UWRunicMagic.FirstGameSpells[0];
+              var resist = UWRunicMagic.FirstGameSpells[1];
+              void Check(bool ok, string name) {
+                  if (!ok) throw new Exception(name);
+                  Console.WriteLine("PASS " + name);
+              }
+              Check(UWSpellCasting.ProjectileDamage(props, 0x17) == 8, "Default Magic Arrow damage");
+              Check(UWSpellCasting.RollSpellStability(resist) is >= 2 and <= 6, "Default Resist Blows stability");
+              var report = UWRulesJson.Apply(session.Rules, "{ \"magic.spellDamage.ortJuxPercent\": 300, \"magic.spellDuration.betInSanct.class\": 2 }");
+              Check(report.Applied.Count == 2 && report.Problems.Count == 0, "Both new configuration keys accepted");
+              Check(UWSpellCasting.ProjectileDamage(props, 0x17) == 24, "Magic Arrow base damage triples");
+              Check(UWSpellCasting.ProjectileDamage(props, 0x12) == 12, "Physical arrow unaffected");
+              for (int i = 0; i < 128; i++) {
+                  if (UWSpellCasting.RollSpellStability(resist) is < 27 or > 84) throw new Exception("Resist Blows long class");
+                  if (UWSpellCasting.RollSpellStability(light) is < 27 or > 84) throw new Exception("Light unaffected");
+              }
+              Console.WriteLine("PASS Resist Blows uses Light duration range; Light unaffected");
+              UWRulesJson.Apply(session.Rules, "{ \"magic.spellDuration.betInSanct.percent\": 10000 }");
+              Check(UWSpellCasting.RollSpellStability(resist) == 255, "Modified stability respects save byte");
+              report = UWRulesJson.Apply(session.Rules, "{ \"magic.spellDuration.betInSanct.class\": 3, \"magic.spellDamage.ortJuxPercent\": -1 }");
+              Check(report.Problems.Count == 2 && report.Applied.Count == 0, "Invalid overrides rejected");
+              session.UseRules(null);
+              Check(UWSpellCasting.ProjectileDamage(props, 0x17) == 8, "Reset restores base damage");
+              Check(UWSpellCasting.RollSpellStability(resist) is >= 2 and <= 6, "Reset restores duration");
+          } finally { Directory.Delete(temp, true); }
+          '@ | Set-Content "$dir/Program.cs"
+          dotnet run --project "$dir/SpellSmoke.csproj" --configuration Release
