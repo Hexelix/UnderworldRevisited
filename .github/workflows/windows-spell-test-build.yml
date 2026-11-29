@@ -1,0 +1,160 @@
+name: Windows spell overrides test build
+on:
+  push:
+    branches:
+      - build/per-spell-rule-overrides
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compile the contribution's engine-free assembly
+        run: dotnet build Core/UWDataImport.csproj --configuration Release
+      - name: Download the matching official release
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'upstream.zip'
+          curl.exe --fail --location --retry 3 'https://github.com/PQMarine/UnderworldRevisited/releases/download/v0.29.0/UnderworldRevisited-0.29.0-win64.zip' --output $zip
+          if ($LASTEXITCODE -ne 0) { throw 'Release download failed' }
+          $out = Join-Path $env:RUNNER_TEMP 'UR-upstream'
+          Expand-Archive -LiteralPath $zip -DestinationPath $out
+          $exes = @(Get-ChildItem $out -Recurse -File -Filter UR.exe)
+          if ($exes.Count -ne 1) { throw "Expected exactly one UR.exe, found $($exes.Count)" }
+          $build = Join-Path $env:RUNNER_TEMP 'UR-spell-test'
+          New-Item -ItemType Directory -Path $build | Out-Null
+          Get-ChildItem $exes[0].Directory.FullName -Force | Copy-Item -Destination $build -Recurse -Force
+          $managed = Join-Path $build 'UR_Data/Managed'
+          if (!(Test-Path "$managed/UWDataImport.dll") -or !(Test-Path "$managed/Assembly-CSharp.dll")) {
+            throw 'Expected a Mono Windows build with both managed assemblies'
+          }
+          "TEST_BUILD=$build" >> $env:GITHUB_ENV
+          "TEST_MANAGED=$managed" >> $env:GITHUB_ENV
+      - name: Apply the three source-equivalent Unity call replacements
+        shell: pwsh
+        run: |
+          $patcher = Join-Path $env:RUNNER_TEMP 'PatchUnity'
+          dotnet new console --framework net8.0 --output $patcher
+          dotnet add "$patcher/PatchUnity.csproj" package Mono.Cecil --version 0.11.6
+          @'
+          using Mono.Cecil;
+          using Mono.Cecil.Cil;
+
+          var managed = args[0];
+          var replacement = args[1];
+          var corePath = Path.Combine(managed, "UWDataImport.dll");
+          var unityPath = Path.Combine(managed, "Assembly-CSharp.dll");
+
+          using var original = AssemblyDefinition.ReadAssembly(corePath, new ReaderParameters { InMemory = true });
+          using var updated = AssemblyDefinition.ReadAssembly(replacement, new ReaderParameters { InMemory = true });
+          if (original.Name.Name != updated.Name.Name || original.Name.HasPublicKey || updated.Name.HasPublicKey)
+              throw new Exception("Unexpected core assembly identity");
+          updated.Name.Version = original.Name.Version;
+          updated.Name.Culture = original.Name.Culture;
+          var core = updated.MainModule;
+          var target = core.GetType("UWDataImport.UWData.UWSpellCasting").Methods.Single(m =>
+              m.Name == "ProjectileDamage" && m.IsStatic && m.Parameters.Count == 2 &&
+              m.Parameters[0].ParameterType.FullName == "UWDataImport.UWData.UWObjectProperties" &&
+              m.Parameters[1].ParameterType.FullName == "System.Int32" &&
+              m.ReturnType.FullName == "System.Int32");
+
+          using var unity = AssemblyDefinition.ReadAssembly(unityPath, new ReaderParameters { InMemory = true });
+          var module = unity.MainModule;
+          var counts = new Dictionary<string, int> { ["UWMissiles"] = 0, ["UWTriggerSystem"] = 0 };
+          IEnumerable<TypeDefinition> Walk(TypeDefinition type) {
+              yield return type;
+              foreach (var nested in type.NestedTypes)
+                  foreach (var t in Walk(nested)) yield return t;
+          }
+          foreach (var root in module.Types.Where(t => counts.ContainsKey(t.Name))) {
+              foreach (var type in Walk(root))
+              foreach (var method in type.Methods.Where(m => m.HasBody))
+              foreach (var ins in method.Body.Instructions) {
+                  if ((ins.OpCode == OpCodes.Call || ins.OpCode == OpCodes.Callvirt) &&
+                      ins.Operand is MethodReference call &&
+                      call.Name == "GetRangedDamage" && call.HasThis &&
+                      call.DeclaringType.FullName == "UWDataImport.UWData.UWObjectProperties" &&
+                      call.Parameters.Count == 1 && call.Parameters[0].ParameterType.FullName == "System.Int32" &&
+                      call.ReturnType.FullName == "System.Int32") {
+                      // The old stack is [properties, objectId]. The replacement has
+                      // precisely those two explicit arguments and the same return type.
+                      ins.OpCode = OpCodes.Call;
+                      ins.Operand = module.ImportReference(target);
+                      counts[root.Name]++;
+                      Console.WriteLine("Patched " + type.FullName + "::" + method.Name);
+                  }
+              }
+          }
+          if (counts["UWMissiles"] != 1 || counts["UWTriggerSystem"] != 2)
+              throw new Exception("Unexpected patch counts: " + string.Join(", ", counts));
+          var available = Directory.GetFiles(managed, "*.dll")
+              .Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
+          foreach (var reference in core.AssemblyReferences)
+              if (!available.Contains(reference.Name))
+                  throw new Exception("Missing runtime dependency: " + reference.FullName);
+          var oldTypes = original.MainModule.Types.SelectMany(Walk).Where(t => t.IsPublic || t.IsNestedPublic).Select(t => t.FullName).ToHashSet();
+          var newTypes = core.Types.SelectMany(Walk).Select(t => t.FullName).ToHashSet();
+          if (oldTypes.Except(newTypes).Any()) throw new Exception("Replacement lost existing public types");
+          var newCore = corePath + ".new";
+          var newUnity = unityPath + ".new";
+          updated.Write(newCore);
+          unity.Write(newUnity);
+          File.Move(newCore, corePath, true);
+          File.Move(newUnity, unityPath, true);
+          using var verified = AssemblyDefinition.ReadAssembly(unityPath);
+          var patched = verified.MainModule.Types.Where(t => counts.ContainsKey(t.Name))
+              .SelectMany(Walk).SelectMany(t => t.Methods.Where(m => m.HasBody))
+              .SelectMany(m => m.Body.Instructions)
+              .Count(i => i.OpCode == OpCodes.Call && i.Operand is MethodReference m &&
+                  m.Name == "ProjectileDamage" && m.DeclaringType.FullName == "UWDataImport.UWData.UWSpellCasting");
+          if (patched != 3) throw new Exception("Re-read failed to verify three calls");
+          Console.WriteLine("Verified 3 patched calls and available core dependencies.");
+          '@ | Set-Content "$patcher/Program.cs"
+          $dll = (Resolve-Path 'Core/bin/Release/UWDataImport.dll').Path
+          dotnet run --project "$patcher/PatchUnity.csproj" --configuration Release -- "$env:TEST_MANAGED" "$dll"
+          if ($LASTEXITCODE -ne 0) { throw 'Managed assembly patch failed' }
+      - name: Configure isolated portable test build
+        shell: pwsh
+        run: |
+          $build = $env:TEST_BUILD
+          New-Item -ItemType Directory -Force -Path "$build/UserData/UW1" | Out-Null
+          New-Item -ItemType File -Force -Path "$build/portable.txt" | Out-Null
+          @'
+          {
+            "magic.spellDamage.ortJuxPercent": 300,
+            "magic.spellDuration.betInSanct.class": 2
+          }
+          '@ | Set-Content -Encoding utf8NoBOM "$build/UserData/UW1/rules.json"
+          @'
+          UNDERWORLD REVISITED v0.29.0 — EXPERIMENTAL SPELL OVERRIDE TEST
+          Contribution commit 47549c943633e1c21d4b920999cc47ac28efdf8e
+          Base release v0.29.0 / 0e1397c3491d3b4fbd023fb911125430effb9bde
+
+          This is the official Windows Mono release with the contribution's rebuilt
+          UWDataImport.dll and three corresponding Unity-side managed call replacements.
+          It is not a fresh Unity editor build. The Unity executable and native runtime
+          come from the official release. No original Ultima Underworld game data is included.
+          You need your own GOG or Steam installation.
+
+          Extract to a new directory and run UR.exe. Portable mode keeps settings and mods
+          separate. The original game's saves may still be shared; back them up or use a
+          disposable save slot. Do not copy your Magic-Arrow-3x.uwmod into this test folder.
+          UW1/rules.json already enables 300% Magic Arrow base damage and the long duration
+          class for Resist Blows. No other balance settings are changed.
+          Compare with the rules.json renamed or removed, then restart/reload.
+          The game has not been launched interactively by the automated build.
+          '@ | Set-Content -Encoding utf8NoBOM "$build/SPELL-TEST-README.txt"
+          Get-FileHash "$env:TEST_MANAGED/UWDataImport.dll", "$env:TEST_MANAGED/Assembly-CSharp.dll" -Algorithm SHA256
+      - name: Upload playable Windows test bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: UnderworldRevisited-0.29.0-spell-overrides-win64-test
+          path: ${{ env.TEST_BUILD }}
+          if-no-files-found: error
+          retention-days: 30
