@@ -107,9 +107,7 @@ jobs:
           var newUnity = unityPath + ".new";
           updated.Write(newCore);
           unity.Write(newUnity);
-          File.Move(newCore, corePath, true);
-          File.Move(newUnity, unityPath, true);
-          using var verified = AssemblyDefinition.ReadAssembly(unityPath, new ReaderParameters { AssemblyResolver = resolver });
+          using var verified = AssemblyDefinition.ReadAssembly(newUnity, new ReaderParameters { AssemblyResolver = resolver });
           var patched = verified.MainModule.Types.Where(t => counts.ContainsKey(t.Name))
               .SelectMany(Walk).SelectMany(t => t.Methods.Where(m => m.HasBody))
               .SelectMany(m => m.Body.Instructions)
@@ -121,6 +119,14 @@ jobs:
           $dll = (Resolve-Path 'Core/bin/Release/UWDataImport.dll').Path
           dotnet run --project "$patcher/PatchUnity.csproj" --configuration Release -- "$env:TEST_MANAGED" "$dll"
           if ($LASTEXITCODE -ne 0) { throw 'Managed assembly patch failed' }
+          # Replace files after Cecil and its resolver have released all file handles.
+          foreach ($name in @('UWDataImport.dll', 'Assembly-CSharp.dll')) {
+            $dest = Join-Path $env:TEST_MANAGED $name
+            if (!(Test-Path "$dest.new")) { throw "Missing verified replacement $name" }
+            (Get-Item $dest).IsReadOnly = $false
+            Copy-Item -LiteralPath "$dest.new" -Destination $dest -Force
+            Remove-Item -LiteralPath "$dest.new" -Force
+          }
       - name: Configure isolated portable test build
         shell: pwsh
         run: |
