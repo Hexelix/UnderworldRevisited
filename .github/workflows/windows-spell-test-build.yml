@@ -51,8 +51,10 @@ jobs:
           var corePath = Path.Combine(managed, "UWDataImport.dll");
           var unityPath = Path.Combine(managed, "Assembly-CSharp.dll");
 
-          using var original = AssemblyDefinition.ReadAssembly(corePath, new ReaderParameters { InMemory = true });
-          using var updated = AssemblyDefinition.ReadAssembly(replacement, new ReaderParameters { InMemory = true });
+          using var resolver = new DefaultAssemblyResolver();
+          resolver.AddSearchDirectory(managed);
+          using var original = AssemblyDefinition.ReadAssembly(corePath, new ReaderParameters { InMemory = true, AssemblyResolver = resolver });
+          using var updated = AssemblyDefinition.ReadAssembly(replacement, new ReaderParameters { InMemory = true, AssemblyResolver = resolver });
           if (original.Name.Name != updated.Name.Name || original.Name.HasPublicKey || updated.Name.HasPublicKey)
               throw new Exception("Unexpected core assembly identity");
           updated.Name.Version = original.Name.Version;
@@ -64,7 +66,7 @@ jobs:
               m.Parameters[1].ParameterType.FullName == "System.Int32" &&
               m.ReturnType.FullName == "System.Int32");
 
-          using var unity = AssemblyDefinition.ReadAssembly(unityPath, new ReaderParameters { InMemory = true });
+          using var unity = AssemblyDefinition.ReadAssembly(unityPath, new ReaderParameters { InMemory = true, AssemblyResolver = resolver });
           var module = unity.MainModule;
           var counts = new Dictionary<string, int> { ["UWMissiles"] = 0, ["UWTriggerSystem"] = 0 };
           IEnumerable<TypeDefinition> Walk(TypeDefinition type) {
@@ -107,7 +109,7 @@ jobs:
           unity.Write(newUnity);
           File.Move(newCore, corePath, true);
           File.Move(newUnity, unityPath, true);
-          using var verified = AssemblyDefinition.ReadAssembly(unityPath);
+          using var verified = AssemblyDefinition.ReadAssembly(unityPath, new ReaderParameters { AssemblyResolver = resolver });
           var patched = verified.MainModule.Types.Where(t => counts.ContainsKey(t.Name))
               .SelectMany(Walk).SelectMany(t => t.Methods.Where(m => m.HasBody))
               .SelectMany(m => m.Body.Instructions)
